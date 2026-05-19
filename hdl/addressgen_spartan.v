@@ -315,7 +315,12 @@ begin
         pal_cas_d4x_n <= 1'b0;
 end
 
+`ifdef RAS_CAS_IGNORE_NEGEDGE
+assign cas = chip[0] ? pal_cas_d4x_p : ntsc_cas_d4x_p;
+assign ras = chip[0] ? pal_ras_d4x_p : ntsc_ras_d4x_p;
+`else
 assign cas = chip[0] ? (pal_cas_d4x_p | pal_cas_d4x_n) : (ntsc_cas_d4x_p | ntsc_cas_d4x_n);
 assign ras = chip[0] ? (pal_ras_d4x_p | pal_ras_d4x_n) : (ntsc_ras_d4x_p | ntsc_ras_d4x_n);
+`endif
 
 endmodule
