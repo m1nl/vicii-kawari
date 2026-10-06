@@ -2108,6 +2108,31 @@ wire [9:0] ired;
 
 wire [17:0] output_color;
 
+`ifdef SCALER_USE_MUL
+reg [10:0] iblue_sum_r;
+wire [22:0] iblue_scaled;
+
+reg [10:0] igreen_sum_r;
+wire [22:0] igreen_scaled;
+
+reg [10:0] ired_sum_r;
+wire [22:0] ired_scaled;
+
+`ifdef SCALER_ECP5_DSP_REG
+scaler_mul_ecp5 blue_mul (.clk(clk_dvi), .sum(iblue_sum_r), .product(iblue_scaled));
+scaler_mul_ecp5 green_mul (.clk(clk_dvi), .sum(igreen_sum_r), .product(igreen_scaled));
+scaler_mul_ecp5 red_mul (.clk(clk_dvi), .sum(ired_sum_r), .product(ired_scaled));
+`else
+scaler_mul_generic blue_mul (.clk(clk_dvi), .sum(iblue_sum_r), .product(iblue_scaled));
+scaler_mul_generic green_mul (.clk(clk_dvi), .sum(igreen_sum_r), .product(igreen_scaled));
+scaler_mul_generic red_mul (.clk(clk_dvi), .sum(ired_sum_r), .product(ired_scaled));
+`endif
+
+// Both multiplier implementations include the result-register boundary.
+wire [9:0] iblue_r = iblue;
+wire [9:0] igreen_r = igreen;
+wire [9:0] ired_r = ired;
+`else
 reg [9:0] iblue1_r;
 reg [9:0] iblue2_r;
 
@@ -2120,6 +2145,7 @@ reg [9:0] ired2_r;
 reg [9:0] iblue_r;
 reg [9:0] igreen_r;
 reg [9:0] ired_r;
+`endif
 
 reg [5:0] final_red;
 reg [5:0] final_green;
@@ -2153,9 +2179,15 @@ assign igreen2 = (linebuf_color[29:24] * weight2);
 assign ired1 = (linebuf_color[17:12] * weight1);
 assign ired2 = (linebuf_color[35:30] * weight2);
 
+`ifdef SCALER_USE_MUL
+assign iblue = {2'b00, iblue_scaled[22:15]};
+assign igreen = {2'b00, igreen_scaled[22:15]};
+assign ired = {2'b00, ired_scaled[22:15]};
+`else
 assign iblue  = (iblue1_r + iblue2_r) / 10;
 assign igreen = (igreen1_r + igreen2_r) / 10;
 assign ired   = (ired1_r + ired2_r) / 10;
+`endif
 
 // Read this as:
 // IsPal ? PalVal otherwise is NTSCR56A? NTSCR56AVal otherwise NTSCR8Val
@@ -2257,6 +2289,14 @@ end
 
 always @(posedge clk_dvi)
 begin
+`ifdef SCALER_USE_MUL
+    iblue_sum_r <= {1'b0, iblue1} + {1'b0, iblue2};
+
+    igreen_sum_r <= {1'b0, igreen1} + {1'b0, igreen2};
+
+    ired_sum_r <= {1'b0, ired1} + {1'b0, ired2};
+
+`else
     iblue1_r <= iblue1;
     iblue2_r <= iblue2;
 
@@ -2265,10 +2305,10 @@ begin
 
     ired1_r <= ired1;
     ired2_r <= ired2;
-
     iblue_r  <= iblue;
     igreen_r <= igreen;
     ired_r   <= ired;
+`endif
 
     final_blue  <= iblue_r[5:0];
     final_green <= igreen_r[5:0];
