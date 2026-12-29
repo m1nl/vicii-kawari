@@ -35,6 +35,7 @@ module registers
            input standard_sw,
            input clk_dot4x,
            input clk_dvi,
+           input wire rst_dvi,
            input clk_phi,
            input [15:0] phi_phase_start,
            input ras,
