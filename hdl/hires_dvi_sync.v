@@ -103,7 +103,8 @@ module dvi_linebuf_RAM
        )
        (
            input wire [data_width-1:0] din,
-           input wire [addr_width-1:0] addr,
+           input wire [addr_width-1:0] waddr,
+           input wire [addr_width-1:0] raddr,
            input wire rclk,
            input wire re,
            input wire wclk,
@@ -117,16 +118,22 @@ module dvi_linebuf_RAM
 (* ram_style = "block" *) reg [data_width-1:0] ram_single_port[2**addr_width-1:0];
 `endif
 
+// Write and read addresses are separate ports.  The write port lives entirely
+// in the clk_dot4x domain and the read port entirely in the clk_dvi domain.
+// Sharing one address input forced the tool to build an address mux that
+// crossed the two clock domains, which showed up as a hold violation
+// (h_count -> line_buf_0|WADDR[9], -2.292 ns).  The read and write enables
+// can overlap while the buffer selection crosses into clk_dvi.
 always @(posedge wclk)
 begin
     if (we)
-        ram_single_port[addr] <= din;
+        ram_single_port[waddr] <= din;
 end
 
 always @(posedge rclk)
 begin
     if (re)
-       dout <= ram_single_port[addr];
+       dout <= ram_single_port[raddr];
 end
 
 endmodule
@@ -170,7 +177,9 @@ endmodule
         output reg vsync,             // vertical sync
         output reg active,
         output reg [3:0] pixel_color4,
-        output reg half_bright
+        output reg half_bright,
+        output reg [10:0] h_count,  // output x position
+        output reg [9:0] v_count  // output y position
     );
 
 reg [10:0] max_width; // compared to hcount which can be 2x
@@ -186,8 +195,8 @@ reg [9:0] vs_end; // compared against vcount which can be 2y
 reg [9:0] va_sta; // compared against vcount which can be 2y
 reg [9:0] va_end; // compared against vcount which can be 2y
 
-reg [10:0] h_count;  // output x position
-reg [9:0] v_count;  // output y position
+reg [9:0] raster_x_dvi;
+reg [8:0] raster_y_dvi;
 
 wire hsync_ah;
 wire vsync_ah;
@@ -258,20 +267,27 @@ begin
     end
 end
 
-// Double buffer flip flop.  When active_buf is HIGH, we are writing to
-// line_buf_0 while reading from line_buf_1.  Reversed when active_buf is LOW.
+// When active_buf is high, write line_buf_0 and read line_buf_1 after
+// the buffer change reaches the DVI clock domain.
 reg active_buf;
+(* async_reg = "true" *) reg [1:0] active_buf_dvi;
+reg read_buf_dvi;
+
+always @(posedge clk_dvi) begin
+    active_buf_dvi[0] <= active_buf;
+    active_buf_dvi[1] <= active_buf_dvi[0];
+    // Match the buffer selection to the synchronous RAM read.
+    read_buf_dvi <= active_buf_dvi[1];
+end
 
 // Cover the max possible here. Not all may be used depending on chip.
 wire [3:0] dout0; // output color from line_buf_0
 wire [3:0] dout1; // output color from line_buf_1
 
 reg [9:0] raster_x_dvi_1;
-reg [9:0] raster_x_dvi;
 always @(posedge clk_dvi) raster_x_dvi_1 <= raster_x;
 always @(posedge clk_dvi) raster_x_dvi <= raster_x_dvi_1;
 reg [8:0] raster_y_dvi_1;
-reg [8:0] raster_y_dvi;
 always @(posedge clk_dvi) raster_y_dvi_1 <= raster_y;
 always @(posedge clk_dvi) raster_y_dvi <= raster_y_dvi_1;
 
@@ -291,17 +307,19 @@ ERROR "Can't define HIRES_MODES for HALF DOT CLOCK RES"
 // resolution x) as the address.
 // When the line buffer is being read from, we use h_count.
 dvi_linebuf_RAM line_buf_0(pixel_color3, // din
-                       active_buf ? `BUF_X_COUNTER : (h_count + x_offset),  // addr
+                       `BUF_X_COUNTER, // waddr (clk_dot4x domain)
+                       (h_count + x_offset), // raddr (clk_dvi domain)
                        clk_dvi, // rclk
-                       !active_buf, // re
+                       !active_buf_dvi[1], // re
                        clk_dot4x, // wclk
                        active_buf, // we
                        dout0); // dout
 
 dvi_linebuf_RAM line_buf_1(pixel_color3,
-                       !active_buf ? `BUF_X_COUNTER : (h_count + x_offset),
+                       `BUF_X_COUNTER,
+                       (h_count + x_offset),
                        clk_dvi,
-                       active_buf,
+                       active_buf_dvi[1],
                        clk_dot4x,
                        !active_buf,
                        dout1);
@@ -310,17 +328,14 @@ dvi_linebuf_RAM line_buf_1(pixel_color3,
 
 always @(posedge clk_dot4x)
 begin
-    if (!rst) begin
-        if (dot_rising[1]) begin
-            if (raster_x == 0)
-                active_buf = ~active_buf;
-        end
-    end
+    if (rst)
+        active_buf <= 1'b0;
+    else if (dot_rising[1] && raster_x == 0)
+        active_buf <= ~active_buf;
 end
 
 always @(posedge clk_dvi) begin
-    // Ignore domain crossing error caused by this line
-    pixel_color4 <= active_buf ? dout1 : dout0;
+    pixel_color4 <= read_buf_dvi ? dout1 : dout0;
 end
 
 `ifndef CONFIGURABLE_TIMING
