@@ -150,6 +150,7 @@ module registers
            input [3:0] pixel_color4,
 `ifdef PAL_CHROMA_BLEND
            input wire [8:0] pixel_color_pair,
+           input wire pal_vertical_blend,
 `endif
            input half_bright,
            input active,
@@ -499,10 +500,24 @@ COLOR_REGS color_regs(clk_dot4x,
                       color_regs_data_out_b // read value for color lookups
                      );
 `elsif PAL_CHROMA_BLEND
-// The high index is the displayed VIC line, the low index its predecessor.
+// Sample the switch in the VIC clock domain during vertical blank.
+(* ASYNC_REG = "TRUE" *) reg [1:0] blend_sync;
+reg blend_active;
+always @(posedge clk_dot4x) begin
+    if (rst) begin
+        blend_sync <= 2'b11;
+        blend_active <= 1'b1;
+    end else begin
+        blend_sync <= {blend_sync[0], pal_vertical_blend};
+        if (raster_line == 9'd0)
+            blend_active <= blend_sync[1];
+    end
+end
+
+// Use the current color for both phases to bypass only the vertical blend.
 wire pal_odd = pixel_color_pair[8];
 wire [3:0] current_color = pixel_color_pair[7:4];
-wire [3:0] previous_color = pixel_color_pair[3:0];
+wire [3:0] previous_color = blend_active ? pixel_color_pair[3:0] : current_color;
 
 // The scaler takes two samples per native VIC pixel.  The center tap
 // arrives two samples late, so advance the PAL read window by that much.
