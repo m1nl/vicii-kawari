@@ -507,15 +507,15 @@ wire [3:0] previous_color = pixel_color_pair[3:0];
 // The scaler takes two samples per native VIC pixel.  The center tap
 // arrives two samples late, so advance the PAL read window by that much.
 localparam PAL_FILTER_DELAY = 2;
-(* ram_style = "block" *) reg [35:0] pal_chroma[0:255];
-reg [11:0] pal_luma[0:15];
+(* ram_style = "block" *) reg [26:0] pal_chroma[0:255];
+reg [10:0] pal_luma[0:15];
 `include "colodore_chroma.vi"
 `include "colodore.vh"
 
 // Address chroma by even color, then odd color. Luma follows the displayed line.
 wire [7:0] chroma_addr = pal_odd ? {previous_color, current_color} :
                                   {current_color, previous_color};
-reg [35:0] chroma, chroma_d1, chroma_d2, chroma_d3, chroma_d4;
+reg [26:0] chroma, chroma_d1, chroma_d2, chroma_d3, chroma_d4;
 reg [3:0] index_d1, index_d2;
 always @(posedge clk_dot4x)
 begin
@@ -531,36 +531,36 @@ begin
 end
 
 // Average chroma across three native pixels with weights 1:2:1.
-// The palette has six fractional bits. Round once after adding luma
-// and saturate the result to the six-bit output range.
+// Chroma has 3 fractional bits. The luma table includes the factor
+// of four and the rounding offset for the final RGB666 result.
 function [5:0] pal_channel;
-    input [11:0] y;
-    input signed [11:0] left;
-    input signed [11:0] center;
-    input signed [11:0] right;
-    reg signed [15:0] sum;
+    input [10:0] y;
+    input signed [8:0] left;
+    input signed [8:0] center;
+    input signed [8:0] right;
+    reg signed [12:0] sum;
     begin
-        sum = $signed({2'b00, y, 2'b00}) + 16'sd128
-            + $signed({{4{left[11]}}, left})
-            + $signed({{3{center[11]}}, center, 1'b0})
-            + $signed({{4{right[11]}}, right});
+        sum = $signed({2'b00, y})
+            + $signed({{4{left[8]}}, left})
+            + $signed({{3{center[8]}}, center, 1'b0})
+            + $signed({{4{right[8]}}, right});
         if (sum < 0)
             pal_channel = 6'd0;
-        else if (sum > 16'sd16383)
+        else if (sum > 13'sd2047)
             pal_channel = 6'd63;
         else
-            pal_channel = sum[13:8];
+            pal_channel = sum[10:5];
     end
 endfunction
 
 // Repeat the first pixel at the left edge instead of using the last
 // pixel from the preceding line. The first two writes prime the taps.
-wire [11:0] center_y = pal_luma[index_d2];
-wire [35:0] left_chroma = scale_ctr_waddr < 11'd4 ? chroma_d2 : chroma_d4;
+wire [10:0] center_y = pal_luma[index_d2];
+wire [26:0] left_chroma = scale_ctr_waddr < 11'd4 ? chroma_d2 : chroma_d4;
 wire [17:0] filtered_rgb;
-assign filtered_rgb[17:12] = pal_channel(center_y, left_chroma[35:24], chroma_d2[35:24], chroma[35:24]);
-assign filtered_rgb[11:6]  = pal_channel(center_y, left_chroma[23:12], chroma_d2[23:12], chroma[23:12]);
-assign filtered_rgb[5:0]   = pal_channel(center_y, left_chroma[11:0], chroma_d2[11:0], chroma[11:0]);
+assign filtered_rgb[17:12] = pal_channel(center_y, left_chroma[26:18], chroma_d2[26:18], chroma[26:18]);
+assign filtered_rgb[11:6]  = pal_channel(center_y, left_chroma[17:9], chroma_d2[17:9], chroma[17:9]);
+assign filtered_rgb[5:0]   = pal_channel(center_y, left_chroma[8:0], chroma_d2[8:0], chroma[8:0]);
 always @*
 begin
     if (!chip[0])
@@ -2265,12 +2265,15 @@ function [5:0] scanline_channel;
     input [5:0] a;
     input [5:0] b;
     reg [6:0] sum;
-    reg [8:0] shaded;
+    reg [5:0] half;
     begin
         sum = {1'b0, a} + {1'b0, b};
-        // Average at 75% brightness, rounded once to six bits.
-        shaded = {2'b0, sum} + {1'b0, sum, 1'b0} + 9'd4;
-        scanline_channel = shaded[8:3];
+        // (sum >> 1) - (sum >> 3) rounds 3*sum/8 correctly except
+        // for a remainder of six, where the half must round down by one.
+        half = sum[6:1];
+        if (sum[2:0] == 3'd6)
+            half[0] = 1'b0;
+        scanline_channel = half - {2'b0, sum[6:3]};
     end
 endfunction
 
