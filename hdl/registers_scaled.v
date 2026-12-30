@@ -493,6 +493,10 @@ COLOR_REGS color_regs(clk_dot4x,
                       24'b0, // we never write to port b
                       color_regs_data_out_b // read value for color lookups
                      );
+`elsif PALETTE_COLODORE
+`include "colodore.vh"
+always @*
+    color_regs_data_out_b = {colodore_rgb(pixel_color4), 6'b0};
 `else
 always @(pixel_color4)
 begin

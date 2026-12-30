@@ -2000,6 +2000,13 @@ reg [3:0] pixel_color4_2;
 always @(posedge clk_dvi) pixel_color4_1 <= pixel_color4;
 always @(posedge clk_dvi) pixel_color4_2 <= pixel_color4_1;
 
+`ifndef CONFIGURABLE_RGB
+`ifdef PALETTE_COLODORE
+`include "colodore.vh"
+wire [17:0] fixed_rgb = colodore_rgb(pixel_color4_2);
+`endif
+`endif
+
 // At every pixel clock tick, set red,green,blue from color
 // register ram according to the pixel_color4 address.
 always @(posedge clk_dvi)
@@ -2017,6 +2024,11 @@ begin
             green <= color_regs_data_out_b[17:12];
             blue <= color_regs_data_out_b[11:6];
         end
+`elsif PALETTE_COLODORE
+        if (half_bright)
+            {red, green, blue} <= {1'b0, fixed_rgb[17:13], 1'b0, fixed_rgb[11:7], 1'b0, fixed_rgb[5:1]};
+        else
+            {red, green, blue} <= fixed_rgb;
 `else
         if (half_bright)
         case (pixel_color4_2)
