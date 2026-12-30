@@ -95,46 +95,38 @@
 `define NTSC_CONFIGURABLE_OFFSET 11'd768
 `endif
 
-// A block ram module to hold a single raster line of pixel colors
+// A block ram module to hold two raster lines of pixel colors
 module dvi_linebuf_RAM
        #(
-           parameter addr_width = 11, // covers max width of 520
+           parameter addr_width = 12, // buffer select and 11 bit x counter
            data_width = 4   // 4 bit color index
        )
        (
            input wire [data_width-1:0] din,
-           input wire [addr_width-1:0] addr,
+           input wire [addr_width-1:0] waddr,
+           input wire [addr_width-1:0] raddr,
            input wire rclk,
-           input wire re,
            input wire wclk,
-           input wire we,
            output reg [data_width-1:0] dout
        );
 
-
-reg [data_width-1:0] ram_single_port[2**addr_width-1:0];
+// The read and write addresses always select opposite buffers.
+(* no_rw_check *) reg [data_width-1:0] ram_dual_port[2**addr_width-1:0];
 
 always @(posedge wclk)
 begin
-    if (we)
-        ram_single_port[addr] <= din;
+    ram_dual_port[waddr] <= din;
 end
 
 always @(posedge rclk)
 begin
-    if (re)
-       dout <= ram_single_port[addr];
+    dout <= ram_dual_port[raddr];
 end
 
 endmodule
 
-    // This module manages a double buffer of raster lines. It stores the current
-    // pixel_color3 value into one buffer using raster_x as the address.  It reads
-    // pixels from the other buffer using h_count as the address.  h_count increments
-    // at 2x the rate of raster_x but each line is 'drawn' twice.  So v_count also
-    // increments at 2x the rate as raster_y.  We are always one raster line behind.
-    // The buffers are swapped after drawing a single input raster line so that we
-    // are always filling one buffer while reading from the other.
+    // This module stores the current raster line while reading the previous
+    // line at the same x position.  The buffers are swapped on each raster line.
     module hires_dvi_sync(
         input wire clk_dot4x,
         input wire clk_dvi,
@@ -243,12 +235,9 @@ begin
 end
 
 // Double buffer flip flop.  When active_buf is HIGH, we are writing to
-// line_buf_0 while reading from line_buf_1.  Reversed when active_buf is LOW.
+// buffer 0 while reading from buffer 1.  Reversed when active_buf is LOW.
 reg active_buf;
-
-// Cover the max possible here. Not all may be used depending on chip.
-wire [3:0] dout0; // output color from line_buf_0
-wire [3:0] dout1; // output color from line_buf_1
+wire [3:0] dout;
 
 reg [9:0] raster_x_dvi_1;
 reg [9:0] raster_x_dvi;
@@ -271,39 +260,25 @@ ERROR "Can't define HIRES_MODES for HALF DOT CLOCK RES"
 `define BUF_X_COUNTER hires_raster_x
 `endif
 
-// When the line buffer is being written to, we use raster_x (the VIC native
-// resolution x) as the address.
-// When the line buffer is being read from, we use h_count.
-dvi_linebuf_RAM line_buf_0(pixel_color3, // din
-                       `BUF_X_COUNTER,
-                       clk_dot4x, // rclk
-                       !active_buf, // re
-                       clk_dot4x, // wclk
-                       active_buf, // we
-                       dout0); // dout
-
-dvi_linebuf_RAM line_buf_1(pixel_color3,
-                       `BUF_X_COUNTER,
-                       clk_dot4x,
-                       active_buf,
-                       clk_dot4x,
-                       !active_buf,
-                       dout1);
+dvi_linebuf_RAM line_buf(pixel_color3, // din
+                         {!active_buf, `BUF_X_COUNTER}, // waddr
+                         {active_buf, `BUF_X_COUNTER}, // raddr
+                         clk_dot4x, // rclk
+                         clk_dot4x, // wclk
+                         dout); // dout
 
 // Whenever we reach the beginning of a raster line, swap buffers.
 
 always @(posedge clk_dot4x)
 begin
-    if (!rst) begin
-        if (dot_rising[1]) begin
-            if (raster_x == 0)
-                active_buf = ~active_buf;
-        end
-    end
+    if (rst)
+        active_buf <= 1'b0;
+    else if (dot_rising[1] && raster_x == 0)
+        active_buf <= ~active_buf;
 end
 
 always @(posedge clk_dot4x) begin
-    pixel_color4 <= active_buf ? dout1 : dout0;
+    pixel_color4 <= dout;
 end
 
 `ifndef CONFIGURABLE_TIMING
