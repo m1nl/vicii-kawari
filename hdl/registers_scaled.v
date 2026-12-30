@@ -2154,6 +2154,17 @@ reg [5:0] final_blue;
 reg [3:0] weight1;
 reg [3:0] weight2;
 
+// Match the synchronous read latency of rgb_RAM.
+reg [3:0] weight1_d;
+reg [3:0] weight2_d;
+always @(posedge clk_dvi) begin
+    weight1_d <= weight1;
+    weight2_d <= weight2;
+end
+
+// The weights sum to ten. Add half the divisor to round to nearest.
+localparam [9:0] ROUND_BIAS = 10'd5;
+
 reg [1:0] active_buf_dvi;
 
 always @(posedge clk_dvi) begin
@@ -2170,23 +2181,23 @@ assign linebuf_color = active_buf_dvi[1] ? linebuf_color2 : linebuf_color1;
 // output pixel spans across.  We are hard coded to do
 // 10 to 9 downscale so a pixel never spans more than
 // 2 pixels.
-assign iblue1 = (linebuf_color[5:0] * weight1);
-assign iblue2 = (linebuf_color[23:18] * weight2);
+assign iblue1 = (linebuf_color[5:0] * weight1_d);
+assign iblue2 = (linebuf_color[23:18] * weight2_d);
 
-assign igreen1 = (linebuf_color[11:6] * weight1);
-assign igreen2 = (linebuf_color[29:24] * weight2);
+assign igreen1 = (linebuf_color[11:6] * weight1_d);
+assign igreen2 = (linebuf_color[29:24] * weight2_d);
 
-assign ired1 = (linebuf_color[17:12] * weight1);
-assign ired2 = (linebuf_color[35:30] * weight2);
+assign ired1 = (linebuf_color[17:12] * weight1_d);
+assign ired2 = (linebuf_color[35:30] * weight2_d);
 
 `ifdef SCALER_USE_MUL
 assign iblue = {2'b00, iblue_scaled[22:15]};
 assign igreen = {2'b00, igreen_scaled[22:15]};
 assign ired = {2'b00, ired_scaled[22:15]};
 `else
-assign iblue  = (iblue1_r + iblue2_r) / 10;
-assign igreen = (igreen1_r + igreen2_r) / 10;
-assign ired   = (ired1_r + ired2_r) / 10;
+assign iblue  = (iblue1_r + iblue2_r + ROUND_BIAS) / 10'd10;
+assign igreen = (igreen1_r + igreen2_r + ROUND_BIAS) / 10'd10;
+assign ired   = (ired1_r + ired2_r + ROUND_BIAS) / 10'd10;
 `endif
 
 // Read this as:
@@ -2234,6 +2245,8 @@ end
 reg ff;
 always @(posedge clk_dot4x)
    if (rst) begin
+      ff <= 1'b0;
+      active_buf <= 1'b0;
       scale_ctr_waddr <= 11'd0;
    end else if (|phi_phase_start) begin
       ff <= ~ff;
@@ -2290,11 +2303,11 @@ end
 always @(posedge clk_dvi)
 begin
 `ifdef SCALER_USE_MUL
-    iblue_sum_r <= {1'b0, iblue1} + {1'b0, iblue2};
+    iblue_sum_r <= {1'b0, iblue1} + {1'b0, iblue2} + ROUND_BIAS;
 
-    igreen_sum_r <= {1'b0, igreen1} + {1'b0, igreen2};
+    igreen_sum_r <= {1'b0, igreen1} + {1'b0, igreen2} + ROUND_BIAS;
 
-    ired_sum_r <= {1'b0, ired1} + {1'b0, ired2};
+    ired_sum_r <= {1'b0, ired1} + {1'b0, ired2} + ROUND_BIAS;
 
 `else
     iblue1_r <= iblue1;
