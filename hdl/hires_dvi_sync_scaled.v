@@ -160,7 +160,7 @@ endmodule
         output reg active,
         output reg [3:0] pixel_color4,
 `ifdef PAL_CHROMA_BLEND
-        output wire [7:0] pixel_color_pair,
+        output wire [8:0] pixel_color_pair,
 `endif
         output reg half_bright,
 
@@ -261,19 +261,19 @@ ERROR "Can't define HIRES_MODES for HALF DOT CLOCK RES"
 `endif
 
 `ifdef PAL_CHROMA_BLEND
-// Keep the last two lines at each x in one 2048 x 8 block ram.
-// Write back once when x advances, after reading both color indices.
+// Store the displayed line's parity and the last two color indices.
+// The ninth bit of the 2048 x 9 ram keeps parity aligned through stalls.
 reg [10:0] waddr;
-reg [3:0] din;
+reg [4:0] din;
 wire [10:0] raddr = `BUF_X_COUNTER;
 
 always @(posedge clk_dot4x)
 begin
     waddr <= raddr;
-    din <= pixel_color3;
+    din <= {raster_y[0], pixel_color3};
 end
 
-dvi_linebuf_RAM #(.addr_width(11), .data_width(8))
+dvi_linebuf_RAM #(.addr_width(11), .data_width(9))
                 line_buf({din, pixel_color_pair[7:4]}, // din
                          waddr,
                          raddr,

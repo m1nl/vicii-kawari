@@ -79,7 +79,13 @@ NTSC         |1.8x|2x|720         |480        |31.46khz   |59.82hz    |26.590 Mh
 NTSC(Old)    |1.8x|2x|724         |480        |31.96khz   |60.99hz    |26.590 Mhz
 PAL-B        |1.8x|2x|720         |576        |31.26khz   |50.125hz   |27.586 Mhz
 
-For scaled DVI builds with the fixed Colodore palette, define `PAL_CHROMA_BLEND` alongside `PALETTE_COLODORE` to average chroma with the preceding raster line while keeping the displayed line's luma. NTSC uses the original Colodore colors. The lookup table uses one ECP5 EBR. Run `python3 util/make_colodore_pal.py` after changing the RGB values in `hdl/colodore.vh`.
+For scaled DVI builds with the fixed Colodore palette, define `PAL_CHROMA_BLEND` alongside `PALETTE_COLODORE` to average chroma with the preceding native VIC raster line while keeping the displayed line's luma.
+
+The palette generator uses the relative phase and saturation of [VICE's measured 6569R5 even and odd colors](https://github.com/VICE-Team/svn-mirror/blob/c1621e98b559f0fe677cb52b326c8b9d1ea0539a/vice/src/viciisc/vicii-color.c#L459-L497). Swapping the even and odd colors in an alternating pattern can change the blended hue. Solid colors retain their Colodore values. Both lines contribute equally, with no extra odd-line attenuation.
+
+With both options enabled, define `PAL_CHROMA_HORIZONTAL` to also smooth chroma across three native VIC pixels before scaling. The left, center and right pixels contribute 25%, 50% and 25% of the chroma. Luma comes from the center pixel. NTSC keeps the original Colodore colors.
+
+Both filter configurations use one ECP5 palette EBR. Run `python3 util/make_colodore_pal.py` after changing the RGB values in `hdl/colodore.vh` to regenerate both tables.
 
 Video        |Sample|Notes
 -------------|------|------

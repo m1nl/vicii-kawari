@@ -936,7 +936,7 @@ hires_addressgen vic_hires_addressgen(
 `ifdef NEED_RGB
 wire[3:0] pixel_color4_vga;
 `ifdef PAL_CHROMA_BLEND
-wire [7:0] pixel_color_pair;
+wire [8:0] pixel_color_pair;
 `endif
 wire half_bright;
 wire is_native_y;

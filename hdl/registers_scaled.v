@@ -149,7 +149,7 @@ module registers
 `ifdef NEED_RGB
            input [3:0] pixel_color4,
 `ifdef PAL_CHROMA_BLEND
-           input wire [7:0] pixel_color_pair,
+           input wire [8:0] pixel_color_pair,
 `endif
            input half_bright,
            input active,
@@ -446,6 +446,7 @@ VIDEO_RAM video_ram(clk_dot4x,
 `endif // WITH_RAM
 
 reg active_buf;
+reg ff;
 reg [10:0] scale_ctr_waddr;
 reg [10:0] scale_ctr_raddr;
 wire [35:0] linebuf_color1;
@@ -481,6 +482,7 @@ rgb_RAM lbr2(
 );
 
 `ifdef CONFIGURABLE_RGB
+localparam PAL_FILTER_DELAY = 0;
 COLOR_REGS color_regs(clk_dot4x,
                       color_regs_wr_a, // write to color ram
                       color_regs_addr_a, // addr for color ram read/write
@@ -497,18 +499,94 @@ COLOR_REGS color_regs(clk_dot4x,
                       color_regs_data_out_b // read value for color lookups
                      );
 `elsif PAL_CHROMA_BLEND
+// The high index is the displayed VIC line, the low index its predecessor.
+wire pal_odd = pixel_color_pair[8];
+wire [3:0] current_color = pixel_color_pair[7:4];
+wire [3:0] previous_color = pixel_color_pair[3:0];
+`ifdef PAL_CHROMA_HORIZONTAL
+// The scaler takes two samples per native VIC pixel.  The center tap
+// arrives two samples late, so advance the PAL read window by that much.
+localparam PAL_FILTER_DELAY = 2;
+(* ram_style = "block" *) reg [35:0] pal_chroma[0:255];
+reg [11:0] pal_luma[0:15];
+`include "colodore_chroma.vi"
+`include "colodore.vh"
+
+// Address chroma by even color, then odd color. Luma follows the displayed line.
+wire [7:0] chroma_addr = pal_odd ? {previous_color, current_color} :
+                                  {current_color, previous_color};
+reg [35:0] chroma, chroma_d1, chroma_d2, chroma_d3, chroma_d4;
+reg [3:0] index_d1, index_d2;
+always @(posedge clk_dot4x)
+begin
+    chroma <= pal_chroma[chroma_addr];
+    if (ff && (|phi_phase_start)) begin
+        index_d1 <= pixel_color4;
+        index_d2 <= index_d1;
+        chroma_d1 <= chroma;
+        chroma_d2 <= chroma_d1;
+        chroma_d3 <= chroma_d2;
+        chroma_d4 <= chroma_d3;
+    end
+end
+
+// Average chroma across three native pixels with weights 1:2:1.
+// The palette has six fractional bits. Round once after adding luma
+// and saturate the result to the six-bit output range.
+function [5:0] pal_channel;
+    input [11:0] y;
+    input signed [11:0] left;
+    input signed [11:0] center;
+    input signed [11:0] right;
+    reg signed [15:0] sum;
+    begin
+        sum = $signed({2'b00, y, 2'b00}) + 16'sd128
+            + $signed({{4{left[11]}}, left})
+            + $signed({{3{center[11]}}, center, 1'b0})
+            + $signed({{4{right[11]}}, right});
+        if (sum < 0)
+            pal_channel = 6'd0;
+        else if (sum > 16'sd16383)
+            pal_channel = 6'd63;
+        else
+            pal_channel = sum[13:8];
+    end
+endfunction
+
+// Repeat the first pixel at the left edge instead of using the last
+// pixel from the preceding line. The first two writes prime the taps.
+wire [11:0] center_y = pal_luma[index_d2];
+wire [35:0] left_chroma = scale_ctr_waddr < 11'd4 ? chroma_d2 : chroma_d4;
+wire [17:0] filtered_rgb;
+assign filtered_rgb[17:12] = pal_channel(center_y, left_chroma[35:24], chroma_d2[35:24], chroma[35:24]);
+assign filtered_rgb[11:6]  = pal_channel(center_y, left_chroma[23:12], chroma_d2[23:12], chroma[23:12]);
+assign filtered_rgb[5:0]   = pal_channel(center_y, left_chroma[11:0], chroma_d2[11:0], chroma[11:0]);
+always @*
+begin
+    if (!chip[0])
+        color_regs_data_out_b = {colodore_rgb(pixel_color4), 6'b0};
+    else if (scale_ctr_waddr < 11'd2)
+        color_regs_data_out_b = 24'b0;
+    else
+        color_regs_data_out_b = {filtered_rgb, 6'b0};
+end
+`else
+localparam PAL_FILTER_DELAY = 0;
 // The synchronous palette lookup takes the place of the pixel_color4
 // register.  NTSC uses the same index twice for unmodified Colodore RGB.
-(* ram_style = "block" *) reg [17:0] pal_rgb[0:255];
+(* ram_style = "block" *) reg [17:0] pal_rgb[0:511];
 `include "colodore_pal.vi"
-wire [3:0] previous_color = chip[0] ? pixel_color_pair[3:0] : pixel_color_pair[7:4];
+wire [8:0] pal_addr = {pal_odd, current_color, chip[0] ? previous_color : current_color};
 always @(posedge clk_dot4x)
-    color_regs_data_out_b <= {pal_rgb[{pixel_color_pair[7:4], previous_color}], 6'b0};
+    color_regs_data_out_b <= {pal_rgb[pal_addr], 6'b0};
+`endif
 `elsif PALETTE_COLODORE
+localparam PAL_FILTER_DELAY = 0;
 `include "colodore.vh"
 always @*
     color_regs_data_out_b = {colodore_rgb(pixel_color4), 6'b0};
 `else
+localparam PAL_FILTER_DELAY = 0;
 always @(pixel_color4)
 begin
     case (pixel_color4)
@@ -2234,8 +2312,8 @@ wire [10:0] max_scale_raddr;
 wire [10:0] max_scale_waddr;
 wire [10:0] start_scale_raddr;
 assign max_scale_waddr = (chip[0] ? 11'd1007 : (chip[1] ? 11'd1023 : 11'd1039));
-assign max_scale_raddr = (chip[0] ? 11'd1026 : (chip[1] ? 11'd1013 : 11'd1015)) + radjust;
-assign start_scale_raddr = (chip[0] ? 11'd48 : (chip[1] ? 11'd90 : 11'd78)) + radjust;
+assign max_scale_raddr = (chip[0] ? 11'd1026 + PAL_FILTER_DELAY : (chip[1] ? 11'd1013 : 11'd1015)) + radjust;
+assign start_scale_raddr = (chip[0] ? 11'd48 + PAL_FILTER_DELAY : (chip[1] ? 11'd90 : 11'd78)) + radjust;
 `else
 // Simulator build doesn't handle continuous
 // assignments properly?
@@ -2245,8 +2323,8 @@ reg [10:0] start_scale_raddr;
 always @(posedge clk_dot4x)
 begin
 max_scale_waddr = (chip[0] ? 11'd1007 : (chip[1] ? 11'd1023 : 11'd1039));
-max_scale_raddr = (chip[0] ? 11'd1026 : (chip[1] ? 11'd1013 : 11'd1015)) + radjust;
-start_scale_raddr = (chip[0] ? 11'd48 : (chip[1] ? 11'd90 : 11'd78)) + radjust;
+max_scale_raddr = (chip[0] ? 11'd1026 + PAL_FILTER_DELAY : (chip[1] ? 11'd1013 : 11'd1015)) + radjust;
+start_scale_raddr = (chip[0] ? 11'd48 + PAL_FILTER_DELAY : (chip[1] ? 11'd90 : 11'd78)) + radjust;
 end
 `endif
 
@@ -2257,7 +2335,6 @@ end
 // clock is for 2x and 2y.  So to increment
 // one x, we do it on every other clock cycle.
 // This only works with 2x/2y config.
-reg ff;
 always @(posedge clk_dot4x)
    if (rst) begin
       ff <= 1'b0;
