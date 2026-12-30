@@ -561,14 +561,11 @@ always @(posedge clk_dot4x)
         if (immc_clr) begin
             immc <= `FALSE;
         end
-        if (phi_phase_start_m2clr && `M2CLR_PHASE) begin
-            // must use before m2m_clr is reset in registers
-            if (m2m_clr) begin
-                sprite_m2m[7:0] <= 8'd0;
-                m2m_triggered <= `FALSE;
-            end
-        end
-        case(collision)
+        // Clear $D01E before an ongoing collision can latch again.
+        if (phi_phase_start_m2clr && `M2CLR_PHASE && m2m_clr) begin
+            sprite_m2m <= 8'd0;
+            m2m_triggered <= `FALSE;
+        end else case (collision)
             8'b00000000,
             8'b00000001,
             8'b00000010,
