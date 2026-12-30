@@ -87,6 +87,8 @@ With both options enabled, define `PAL_CHROMA_HORIZONTAL` to also smooth chroma 
 
 Both filter configurations use one ECP5 palette EBR. Run `python3 util/make_colodore_pal.py` after changing the RGB values in `hdl/colodore.vh` to regenerate both tables.
 
+For scaled DVI builds, define `SCALER_INTERPOLATED_SCANLINES` and connect the `vicii` input `show_raster_lines` to a runtime switch or a constant (`1'b1` for on, `1'b0` for off). The switch takes effect during vertical blank and needs no extension registers. The first output row averages the previous and current RGB lines at 75% brightness. The second shows the current line at full brightness. Both use the existing scaler buffers. Without this define the original display flags still control half-bright scanlines.
+
 Video        |Sample|Notes
 -------------|------|------
 NTSC         |![NTSC Scaled](doc/images/6567R8-26MHZ-S.png "NTSC Scaled")|More border area but new hires modes will look pixelated. Regular C64 video modes not affected by scaling. More compatible resolution.

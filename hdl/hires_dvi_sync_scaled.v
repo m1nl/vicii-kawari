@@ -219,6 +219,7 @@ begin
     if (rst_dvi) begin
         h_count <= 0;
         v_count <= 0;
+        half_bright <= 0;
 
     end else begin
         // NOTE: Half H/W resolution feature was removed

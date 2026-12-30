@@ -2265,10 +2265,37 @@ always @(posedge clk_dvi) begin
     active_buf_dvi[1] <= active_buf_dvi[0];
 end
 
-// Mux the final color based on active_buf. We read from
-// the buf we are not currently filling.
+// The completed buffer holds the current line.
+wire [35:0] current_line = active_buf_dvi[1] ? linebuf_color2 : linebuf_color1;
 wire [35:0] linebuf_color;
-assign linebuf_color = active_buf_dvi[1] ? linebuf_color2 : linebuf_color1;
+`ifdef SCALER_INTERPOLATED_SCANLINES
+// On the first pass the read address leads the writer, so the other
+// buffer still holds the previous line here. Blend both horizontal taps.
+function [5:0] scanline_channel;
+    input [5:0] a;
+    input [5:0] b;
+    reg [6:0] sum;
+    reg [8:0] shaded;
+    begin
+        sum = {1'b0, a} + {1'b0, b};
+        // Average at 75% brightness, rounded once to six bits.
+        shaded = {2'b0, sum} + {1'b0, sum, 1'b0} + 9'd4;
+        scanline_channel = shaded[8:3];
+    end
+endfunction
+
+wire [35:0] scanline_color;
+genvar channel;
+generate
+    for (channel = 0; channel < 6; channel = channel + 1) begin : scanline_rgb
+        assign scanline_color[channel*6 +: 6] =
+            scanline_channel(linebuf_color1[channel*6 +: 6], linebuf_color2[channel*6 +: 6]);
+    end
+endgenerate
+assign linebuf_color = half_bright ? scanline_color : current_line;
+`else
+assign linebuf_color = current_line;
+`endif
 
 // Calculate the weighted sum for the two pixels this
 // output pixel spans across.  We are hard coded to do
@@ -2422,8 +2449,7 @@ end
 
 assign output_color = {final_red, final_green, final_blue};
 
-// At every pixel clock tick, set red,green,blue from color
-// register ram according to the pixel_color4 address.
+// Interpolated scanlines are already shaded before horizontal scaling.
 always @(*)
 begin
     red = 6'b0;
@@ -2433,15 +2459,14 @@ begin
 `ifndef HIDE_SYNC
     if (active) begin
 `endif
+`ifndef SCALER_INTERPOLATED_SCANLINES
         if (half_bright) begin
             red = {1'b0, output_color[17:13]};
             green = {1'b0, output_color[11:7]};
             blue = {1'b0, output_color[5:1]};
-        end else begin
-            red = output_color[17:12];
-            green = output_color[11:6];
-            blue = output_color[5:0];
-        end
+        end else
+`endif
+            {red, green, blue} = output_color;
 `ifndef HIDE_SYNC
     end
 `endif

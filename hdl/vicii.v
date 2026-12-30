@@ -57,6 +57,7 @@ module vicii
 `ifdef HAVE_SYNC_MODULE
            input clk_dvi,
            input rst_dvi,
+           input wire show_raster_lines,
            output [10:0] h_count_dvi,
            output [9:0] v_count_dvi,
 `endif
@@ -941,10 +942,26 @@ wire [8:0] pixel_color_pair;
 wire half_bright;
 wire is_native_y;
 wire is_native_x;
-wire show_raster_lines;
+wire raster_lines_reg;
 wire enable_csync;
 wire hpolarity;
 wire vpolarity;
+
+`ifdef SCALER_INTERPOLATED_SCANLINES
+// Synchronize the external switch and change modes only during vertical blank.
+(* ASYNC_REG = "TRUE" *) reg [1:0] scanlines_sync;
+reg scanlines_active;
+always @(posedge clk_dvi) begin
+    if (rst_dvi) begin
+        scanlines_sync <= 2'b00;
+        scanlines_active <= 1'b0;
+    end else begin
+        scanlines_sync <= {scanlines_sync[0], show_raster_lines};
+        if (v_count_dvi == 0)
+            scanlines_active <= scanlines_sync[1];
+    end
+end
+`endif
 `endif
 
 `ifdef GEN_LUMA_CHROMA
@@ -1073,14 +1090,18 @@ registers vic_registers(
               .pixel_color_pair(pixel_color_pair),
 `endif
               .active(active),
+`ifdef SCALER_INTERPOLATED_SCANLINES
+              .half_bright(scanlines_active && !half_bright),
+`else
               .half_bright(is_native_y ? 1'b0 :
-                           (show_raster_lines & half_bright)),
+                           (raster_lines_reg & half_bright)),
+`endif
               .red(red), // out
               .green(green), // out
               .blue(blue), // out
               .last_is_native_y(is_native_y), // current setting out
               .last_is_native_x(is_native_x), // current setting out
-              .last_raster_lines(show_raster_lines), // current setting out
+              .last_raster_lines(raster_lines_reg), // current setting out
               .last_enable_csync(enable_csync), // current setting out
               .last_hpolarity(hpolarity),
               .last_vpolarity(vpolarity),
