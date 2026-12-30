@@ -2235,7 +2235,7 @@ reg ff;
 always @(posedge clk_dot4x)
    if (rst) begin
       scale_ctr_waddr <= 11'd0;
-   end else begin
+   end else if (|phi_phase_start) begin
       ff <= ~ff;
       if (ff) begin
          prev_col <= color_regs_data_out_b[23:6];

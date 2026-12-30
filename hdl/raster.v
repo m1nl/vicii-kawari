@@ -76,7 +76,7 @@ always @(posedge clk_dot4x)
     end
     else begin
 
-        if (clk_phi && start_of_line) begin
+        if (clk_phi && phi_phase_start_sof && start_of_line) begin
             raster_line_d <= raster_line_d + 9'd1;
             start_of_line = 0;
         end

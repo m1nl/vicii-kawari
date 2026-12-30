@@ -219,7 +219,8 @@ reg [31:0] phi_gen;
 // Sequence goes 1 2 3 0:
 //    [1] is first tick inside a single (standard fat 320x200) pixel
 //    [0] is last tick inside a single (standard fat 320x200) pixel
-reg [3:0] dot_rising;
+reg [3:0] dot_phase;
+wire [3:0] dot_rising = stall ? 4'b0 : dot_phase;
 
 // Delayed raster line for irq comparison
 wire [8:0] raster_line_d;
@@ -261,7 +262,8 @@ wire [3:0] b0c,b1c,b2c,b3c;
 
 // Lets us detect our progress through a half cycle inside a dot4x block.
 // Range is 0-15. PPS[15] == 1 means PHI will transition next tick.
-reg [15:0] phi_phase_start;
+reg [15:0] phi_phase;
+wire [15:0] phi_phase_start = stall ? 16'b0 : phi_phase;
 
 // Tracks whether the condition for triggering these
 // types of interrupts happened, but may not be
@@ -406,12 +408,13 @@ assign sprite_ba_end[7] = 10'd40 + 10'd16 * 7;
 wire [9:0] xpos_sprite;
 assign xpos_sprite = xpos >= 10'd6 ? xpos - 10'd6 : max_xpos - 10'd5 + xpos;
 
-// Shift dot_rising register.
+// Hold both time bases during a memory wait. Mask their internal strobes
+// above so the held phase executes exactly once, when the data arrives.
 always @(posedge clk_dot4x)
     if (rst)
-        dot_rising <= 4'b1000;
-    else
-        dot_rising <= {dot_rising[2:0], dot_rising[3]};
+        dot_phase <= 4'b1000;
+    else if (!stall)
+        dot_phase <= {dot_phase[2:0], dot_phase[3]};
 
 // This is our PHI clock signal generator. Misaligned at reset
 // due to where we start our x pos.
@@ -428,24 +431,25 @@ assign clk_phi = phi_gen[0];
 // start our x pos.
 always @(posedge clk_dot4x)
     if (rst) begin
-        phi_phase_start <= 16'b0000000000001000;
+        phi_phase <= 16'b0000000000001000;
     end else if (!stall)
-        phi_phase_start <= {phi_phase_start[14:0], phi_phase_start[15]};
+        phi_phase <= {phi_phase[14:0], phi_phase[15]};
 
 
-// PHI2 clock generator
+// The external arbiter derives stall from phi2_p and phi2_n. Keep these
+// outputs on the raw phase to avoid combinational feedback.
 reg phi2_cycle;
 
-assign phi2_l = phi2_cycle && !phi_gen[0] && phi_phase_start[9];  // ~280 ns from negative edge
-assign phi2_p = phi2_cycle &&  phi_gen[0] && phi_phase_start[0];  // positive edge
-assign phi2_h = phi2_cycle &&  phi_gen[0] && phi_phase_start[9];  // ~280 ns from positive edge
-assign phi2_n = phi2_cycle && !phi_gen[0] && phi_phase_start[0];  // negative edge
+assign phi2_l = phi2_cycle && !phi_gen[0] && phi_phase[9];  // ~280 ns from negative edge
+assign phi2_p = phi2_cycle &&  phi_gen[0] && phi_phase[0];  // positive edge
+assign phi2_h = phi2_cycle &&  phi_gen[0] && phi_phase[9];  // ~280 ns from positive edge
+assign phi2_n = phi2_cycle && !phi_gen[0] && phi_phase[0];  // negative edge
 
 // ensure we skip one cycle of phi2_l to ensure VIC initializes first
 always @(posedge clk_dot4x)
     if (rst)
         phi2_cycle <= 1'b0;
-    else if (clk_phi)
+    else if (clk_phi && !stall)
         phi2_cycle <= 1'b1;
 
 // This is simply raster_x divided by 8.
@@ -460,7 +464,7 @@ always @(posedge clk_dot4x)
 begin
     if (rst)
         allow_bad_lines = `FALSE;
-    else if (~clk_phi && phi_phase_start[1] && !stall) begin
+    else if (~clk_phi && phi_phase_start[1]) begin
         // Use raster_line_d here on [1] before it transitions
         // to the next line in the low cycle so we can catch
         // den on the last cycle of line 48.  den01-49-1.prg
@@ -682,21 +686,22 @@ end
 reg ba;
 // Drop BA if either chars or sprites need it.
 always @(posedge clk_dot4x)
-    ba <= ba_chars & (ba_sprite == 0);
+    if (!stall)
+        ba <= ba_chars & (ba_sprite == 0);
 
 // Produce a delayed version of ba for output. 2 ticks to match genuine.
 reg ba_d1;
 always @(posedge clk_dot4x)
-begin
-    ba_d1 <= ba;
-    ba_d2 <= ba_d1;
-end
+    if (!stall) begin
+        ba_d1 <= ba;
+        ba_d2 <= ba_d1;
+    end
 
 // Cascade ba through three cycles, making sure
 // aec is lowered 3 cycles after ba went low
 reg ba1,ba2,ba3;
 always @(posedge clk_dot4x)
-    if (clk_phi == `TRUE && phi_phase_start[15] && !stall) begin
+    if (clk_phi == `TRUE && phi_phase_start[15]) begin
         ba1 <= ba;
         ba2 <= ba1 | ba;
         ba3 <= ba2 | ba;
@@ -982,7 +987,7 @@ registers vic_registers(
 `endif
               .clk_phi(clk_phi),
               .phi_phase_start(phi_phase_start),
-              .ce(ce),
+              .ce(ce || stall),
               .rw(rw),
               .aec(aec),
 `ifdef EFINIX
@@ -1150,7 +1155,7 @@ registers vic_registers(
 always @(posedge clk_dot4x)
 begin
     // must be before badline idle reset in vic_matrix
-    if (clk_phi && phi_phase_start[0] && !stall) begin
+    if (clk_phi && phi_phase_start[0]) begin
 `ifdef SIMULATOR_BOARD
         reg11_delayed <= { raster_line[8], ecm, bmm, den, rsel, yscroll };
 `endif
