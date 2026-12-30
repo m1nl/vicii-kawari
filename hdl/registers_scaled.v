@@ -503,7 +503,7 @@ COLOR_REGS color_regs(clk_dot4x,
 wire pal_odd = pixel_color_pair[8];
 wire [3:0] current_color = pixel_color_pair[7:4];
 wire [3:0] previous_color = pixel_color_pair[3:0];
-`ifdef PAL_CHROMA_HORIZONTAL
+
 // The scaler takes two samples per native VIC pixel.  The center tap
 // arrives two samples late, so advance the PAL read window by that much.
 localparam PAL_FILTER_DELAY = 2;
@@ -570,16 +570,6 @@ begin
     else
         color_regs_data_out_b = {filtered_rgb, 6'b0};
 end
-`else
-localparam PAL_FILTER_DELAY = 0;
-// The synchronous palette lookup takes the place of the pixel_color4
-// register.  NTSC uses the same index twice for unmodified Colodore RGB.
-(* ram_style = "block" *) reg [17:0] pal_rgb[0:511];
-`include "colodore_pal.vi"
-wire [8:0] pal_addr = {pal_odd, current_color, chip[0] ? previous_color : current_color};
-always @(posedge clk_dot4x)
-    color_regs_data_out_b <= {pal_rgb[pal_addr], 6'b0};
-`endif
 `elsif PALETTE_COLODORE
 localparam PAL_FILTER_DELAY = 0;
 `include "colodore.vh"

@@ -79,13 +79,11 @@ NTSC         |1.8x|2x|720         |480        |31.46khz   |59.82hz    |26.590 Mh
 NTSC(Old)    |1.8x|2x|724         |480        |31.96khz   |60.99hz    |26.590 Mhz
 PAL-B        |1.8x|2x|720         |576        |31.26khz   |50.125hz   |27.586 Mhz
 
-For scaled DVI builds with the fixed Colodore palette, define `PAL_CHROMA_BLEND` alongside `PALETTE_COLODORE` to average chroma with the preceding native VIC raster line while keeping the displayed line's luma.
+For scaled DVI builds, define `PAL_CHROMA_BLEND` alongside `PALETTE_COLODORE` to enable both vertical and horizontal PAL chroma filtering. The filter averages chroma with the preceding native VIC raster line, then combines the left, center and right pixels with weights of 25%, 50% and 25% before scaling. Luma comes from the current line's center pixel. NTSC keeps the original Colodore colors.
 
 The palette generator uses the relative phase and saturation of [VICE's measured 6569R5 even and odd colors](https://github.com/VICE-Team/svn-mirror/blob/c1621e98b559f0fe677cb52b326c8b9d1ea0539a/vice/src/viciisc/vicii-color.c#L459-L497). Swapping the even and odd colors in an alternating pattern can change the blended hue. Solid colors retain their Colodore values. Both lines contribute equally, with no extra odd-line attenuation.
 
-With both options enabled, define `PAL_CHROMA_HORIZONTAL` to also smooth chroma across three native VIC pixels before scaling. The left, center and right pixels contribute 25%, 50% and 25% of the chroma. Luma comes from the center pixel. NTSC keeps the original Colodore colors.
-
-Both filter configurations use one ECP5 palette EBR. Run `python3 util/make_colodore_pal.py` after changing the RGB values in `hdl/colodore.vh` to regenerate both tables.
+The filter uses one ECP5 palette EBR. Run `python3 util/make_colodore_pal.py` after changing the RGB values in `hdl/colodore.vh` to regenerate the luma and chroma tables.
 
 For scaled DVI builds, define `SCALER_INTERPOLATED_SCANLINES` and connect the `vicii` input `show_raster_lines` to a runtime switch or a constant (`1'b1` for on, `1'b0` for off). The switch takes effect during vertical blank and needs no extension registers. The first output row averages the previous and current RGB lines at 75% brightness. The second shows the current line at full brightness. Both use the existing scaler buffers. Without this define the original display flags still control half-bright scanlines.
 
