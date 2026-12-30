@@ -935,6 +935,9 @@ hires_addressgen vic_hires_addressgen(
 // final stage 4 output pixel index to get rgb values
 `ifdef NEED_RGB
 wire[3:0] pixel_color4_vga;
+`ifdef PAL_CHROMA_BLEND
+wire [7:0] pixel_color_pair;
+`endif
 wire half_bright;
 wire is_native_y;
 wire is_native_x;
@@ -1066,6 +1069,9 @@ registers vic_registers(
 `endif
 `ifdef NEED_RGB
               .pixel_color4(pixel_color4_vga), // from scan doubler
+`ifdef PAL_CHROMA_BLEND
+              .pixel_color_pair(pixel_color_pair),
+`endif
               .active(active),
               .half_bright(is_native_y ? 1'b0 :
                            (show_raster_lines & half_bright)),
@@ -1394,6 +1400,9 @@ hires_dvi_sync vic_dvi_sync(
                    .vsync(vsync),
                    .active(active),
                    .pixel_color4(pixel_color4_vga),
+`ifdef PAL_CHROMA_BLEND
+                   .pixel_color_pair(pixel_color_pair),
+`endif
                    .half_bright(half_bright),
                    .h_count(h_count_dvi),
                    .v_count(v_count_dvi)

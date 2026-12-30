@@ -107,15 +107,17 @@ module dvi_linebuf_RAM
            input wire [addr_width-1:0] raddr,
            input wire rclk,
            input wire wclk,
+           input wire we,
            output reg [data_width-1:0] dout
        );
 
-// The read and write addresses always select opposite buffers.
+// The read and write addresses are distinct whenever we write.
 (* no_rw_check *) reg [data_width-1:0] ram_dual_port[2**addr_width-1:0];
 
 always @(posedge wclk)
 begin
-    ram_dual_port[waddr] <= din;
+    if (we)
+        ram_dual_port[waddr] <= din;
 end
 
 always @(posedge rclk)
@@ -157,6 +159,9 @@ endmodule
         output reg vsync,             // vertical sync
         output reg active,
         output reg [3:0] pixel_color4,
+`ifdef PAL_CHROMA_BLEND
+        output wire [7:0] pixel_color_pair,
+`endif
         output reg half_bright,
 
         output reg [10:0] h_count,  // output x position
@@ -234,11 +239,6 @@ begin
     end
 end
 
-// Double buffer flip flop.  When active_buf is HIGH, we are writing to
-// buffer 0 while reading from buffer 1.  Reversed when active_buf is LOW.
-reg active_buf;
-wire [3:0] dout;
-
 reg [9:0] raster_x_dvi_1;
 reg [9:0] raster_x_dvi;
 always @(posedge clk_dvi) raster_x_dvi_1 <= raster_x;
@@ -260,11 +260,43 @@ ERROR "Can't define HIRES_MODES for HALF DOT CLOCK RES"
 `define BUF_X_COUNTER hires_raster_x
 `endif
 
+`ifdef PAL_CHROMA_BLEND
+// Keep the last two lines at each x in one 2048 x 8 block ram.
+// Write back once when x advances, after reading both color indices.
+reg [10:0] waddr;
+reg [3:0] din;
+wire [10:0] raddr = `BUF_X_COUNTER;
+
+always @(posedge clk_dot4x)
+begin
+    waddr <= raddr;
+    din <= pixel_color3;
+end
+
+dvi_linebuf_RAM #(.addr_width(11), .data_width(8))
+                line_buf({din, pixel_color_pair[7:4]}, // din
+                         waddr,
+                         raddr,
+                         clk_dot4x, // rclk
+                         clk_dot4x, // wclk
+                         waddr != raddr, // we
+                         pixel_color_pair); // dout
+
+always @(posedge clk_dot4x) begin
+    pixel_color4 <= pixel_color_pair[7:4];
+end
+`else
+// Double buffer flip flop.  When active_buf is HIGH, we are writing to
+// buffer 0 while reading from buffer 1.  Reversed when active_buf is LOW.
+reg active_buf;
+wire [3:0] dout;
+
 dvi_linebuf_RAM line_buf(pixel_color3, // din
                          {!active_buf, `BUF_X_COUNTER}, // waddr
                          {active_buf, `BUF_X_COUNTER}, // raddr
                          clk_dot4x, // rclk
                          clk_dot4x, // wclk
+                         1'b1, // we
                          dout); // dout
 
 // Whenever we reach the beginning of a raster line, swap buffers.
@@ -280,6 +312,7 @@ end
 always @(posedge clk_dot4x) begin
     pixel_color4 <= dout;
 end
+`endif
 
 `ifndef CONFIGURABLE_TIMING
 `ifdef SIMULATOR_BOARD

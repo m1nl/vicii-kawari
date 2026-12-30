@@ -148,6 +148,9 @@ module registers
            // RGB color register ram, 4 bit address.
 `ifdef NEED_RGB
            input [3:0] pixel_color4,
+`ifdef PAL_CHROMA_BLEND
+           input wire [7:0] pixel_color_pair,
+`endif
            input half_bright,
            input active,
            output reg[5:0] red,
@@ -493,6 +496,14 @@ COLOR_REGS color_regs(clk_dot4x,
                       24'b0, // we never write to port b
                       color_regs_data_out_b // read value for color lookups
                      );
+`elsif PAL_CHROMA_BLEND
+// The synchronous palette lookup takes the place of the pixel_color4
+// register.  NTSC uses the same index twice for unmodified Colodore RGB.
+(* ram_style = "block" *) reg [17:0] pal_rgb[0:255];
+`include "colodore_pal.vi"
+wire [3:0] previous_color = chip[0] ? pixel_color_pair[3:0] : pixel_color_pair[7:4];
+always @(posedge clk_dot4x)
+    color_regs_data_out_b <= {pal_rgb[{pixel_color_pair[7:4], previous_color}], 6'b0};
 `elsif PALETTE_COLODORE
 `include "colodore.vh"
 always @*
