@@ -121,6 +121,7 @@ reg [7:0] sprite_active;
 reg [7:0] sprite_halt;
 reg [7:0] sprite_mmc_ff;
 reg [7:0] sprite_display;
+reg [7:0] sprite_display_d;
 reg [31:0] sprite_pixels_shifting [0:`NUM_SPRITES-1];
 
 // Keeps track of mmc for mmc split effect on mmc_ff
@@ -237,7 +238,10 @@ always @(posedge clk_dot4x)
                     sprite_ye_ff[n] <= !sprite_ye_ff[n];
             end
         end
-        // sprite display check
+        // Delay the display mask by one dot to align it with sprite_x_d2
+        // so the new mask takes effect at PAL X=$164.
+        if (dot_rising_1)
+            sprite_display_d <= sprite_display;
         if (clk_phi && phi_phase_start_1 && cycle_num == sprite_disp_chk) begin
             for (n = 0; n < `NUM_SPRITES; n = n + 1) begin
                 sprite_mc[n] <= sprite_mcbase[n];
@@ -354,7 +358,7 @@ begin
             // one pixel after the xpos match since this is the
             // final tick of an xpos.
             for (n = 0; n < `NUM_SPRITES; n = n + 1) begin
-                if (sprite_display[n] && !sprite_halt[n] &&
+                if (sprite_display_d[n] && !sprite_halt[n] &&
                         sprite_x_d2[n] == xpos[8:0]) begin
                     sprite_active[n] = `TRUE;
                     sprite_xe_ff[n] = `TRUE;
