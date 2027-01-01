@@ -79,9 +79,12 @@ NTSC         |1.8x|2x|720         |480        |31.46khz   |59.82hz    |26.590 Mh
 NTSC(Old)    |1.8x|2x|724         |480        |31.96khz   |60.99hz    |26.590 Mhz
 PAL-B        |1.8x|2x|720         |576        |31.26khz   |50.125hz   |27.586 Mhz
 
-For scaled DVI builds, define `PAL_CHROMA_BLEND` alongside `PALETTE_COLODORE` to enable PAL chroma filtering. Connect the `vicii` input `pal_vertical_blend` to a runtime switch or a constant. Set it to `1'b1` to average chroma with the preceding native VIC raster line or `1'b0` to use only the current line. Changes take effect during vertical blank, independently of `show_raster_lines`.
+For scaled DVI builds, define `PAL_CHROMA_BLEND` alongside `PALETTE_COLODORE` to enable PAL chroma filtering. Connect both `vicii` inputs to runtime switches or constants (`1'b1` for on, `1'b0` for off). Changes take effect during vertical blank, independently of `show_raster_lines`.
 
-Both settings filter chroma horizontally before scaling, combining the left, center and right pixels with weights of 25%, 50% and 25%. Luma comes from the current line's center pixel. NTSC keeps the original Colodore colors.
+* `pal_vertical_blend` averages chroma with the preceding native VIC raster line. When off, only the current line contributes.
+* `pal_horizontal_blend` combines the left, center and right native pixels with weights of 25%, 50% and 25% before scaling. When off, only the center pixel contributes.
+
+Tie `pal_horizontal_blend` high to keep the previous behavior. Luma always comes from the current line's center pixel. NTSC keeps the original Colodore colors.
 
 The palette generator uses the relative phase and saturation of [VICE's measured 6569R5 even and odd colors](https://github.com/VICE-Team/svn-mirror/blob/c1621e98b559f0fe677cb52b326c8b9d1ea0539a/vice/src/viciisc/vicii-color.c#L459-L497). Swapping the even and odd colors in an alternating pattern can change the blended hue. Solid colors retain their Colodore values. Both lines contribute equally, with no extra odd-line attenuation.
 

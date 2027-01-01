@@ -59,6 +59,7 @@ module vicii
            input rst_dvi,
            input wire show_raster_lines,
            input wire pal_vertical_blend,
+           input wire pal_horizontal_blend,
            output [10:0] h_count_dvi,
            output [9:0] v_count_dvi,
 `endif
@@ -1090,6 +1091,7 @@ registers vic_registers(
 `ifdef PAL_CHROMA_BLEND
               .pixel_color_pair(pixel_color_pair),
               .pal_vertical_blend(pal_vertical_blend),
+              .pal_horizontal_blend(pal_horizontal_blend),
 `endif
               .active(active),
 `ifdef SCALER_INTERPOLATED_SCANLINES

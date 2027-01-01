@@ -151,6 +151,7 @@ module registers
 `ifdef PAL_CHROMA_BLEND
            input wire [8:0] pixel_color_pair,
            input wire pal_vertical_blend,
+           input wire pal_horizontal_blend,
 `endif
            input half_bright,
            input active,
@@ -500,24 +501,30 @@ COLOR_REGS color_regs(clk_dot4x,
                       color_regs_data_out_b // read value for color lookups
                      );
 `elsif PAL_CHROMA_BLEND
-// Sample the switch in the VIC clock domain during vertical blank.
-(* ASYNC_REG = "TRUE" *) reg [1:0] blend_sync;
-reg blend_active;
+// Synchronize both switches to the VIC clock and apply them during vertical blank.
+(* ASYNC_REG = "TRUE" *) reg [1:0] vertical_sync;
+(* ASYNC_REG = "TRUE" *) reg [1:0] horizontal_sync;
+reg vertical_active, horizontal_active;
 always @(posedge clk_dot4x) begin
     if (rst) begin
-        blend_sync <= 2'b11;
-        blend_active <= 1'b1;
+        vertical_sync <= 2'b11;
+        horizontal_sync <= 2'b11;
+        vertical_active <= 1'b1;
+        horizontal_active <= 1'b1;
     end else begin
-        blend_sync <= {blend_sync[0], pal_vertical_blend};
-        if (raster_line == 9'd0)
-            blend_active <= blend_sync[1];
+        vertical_sync <= {vertical_sync[0], pal_vertical_blend};
+        horizontal_sync <= {horizontal_sync[0], pal_horizontal_blend};
+        if (raster_line == 9'd0) begin
+            vertical_active <= vertical_sync[1];
+            horizontal_active <= horizontal_sync[1];
+        end
     end
 end
 
 // Use the current color for both phases to bypass only the vertical blend.
 wire pal_odd = pixel_color_pair[8];
 wire [3:0] current_color = pixel_color_pair[7:4];
-wire [3:0] previous_color = blend_active ? pixel_color_pair[3:0] : current_color;
+wire [3:0] previous_color = vertical_active ? pixel_color_pair[3:0] : current_color;
 
 // The scaler takes two samples per native VIC pixel.  The center tap
 // arrives two samples late, so advance the PAL read window by that much.
@@ -568,14 +575,15 @@ function [5:0] pal_channel;
     end
 endfunction
 
-// Repeat the first pixel at the left edge instead of using the last
-// pixel from the preceding line. The first two writes prime the taps.
+// Repeat the center tap at the left edge. With horizontal filtering off,
+// use it for all three taps to preserve the scaler delay and luma alignment.
 wire [10:0] center_y = pal_luma[index_d2];
-wire [26:0] left_chroma = scale_ctr_waddr < 11'd4 ? chroma_d2 : chroma_d4;
+wire [26:0] left_chroma = horizontal_active && scale_ctr_waddr >= 11'd4 ? chroma_d4 : chroma_d2;
+wire [26:0] right_chroma = horizontal_active ? chroma : chroma_d2;
 wire [17:0] filtered_rgb;
-assign filtered_rgb[17:12] = pal_channel(center_y, left_chroma[26:18], chroma_d2[26:18], chroma[26:18]);
-assign filtered_rgb[11:6]  = pal_channel(center_y, left_chroma[17:9], chroma_d2[17:9], chroma[17:9]);
-assign filtered_rgb[5:0]   = pal_channel(center_y, left_chroma[8:0], chroma_d2[8:0], chroma[8:0]);
+assign filtered_rgb[17:12] = pal_channel(center_y, left_chroma[26:18], chroma_d2[26:18], right_chroma[26:18]);
+assign filtered_rgb[11:6]  = pal_channel(center_y, left_chroma[17:9], chroma_d2[17:9], right_chroma[17:9]);
+assign filtered_rgb[5:0]   = pal_channel(center_y, left_chroma[8:0], chroma_d2[8:0], right_chroma[8:0]);
 always @*
 begin
     if (!chip[0])
